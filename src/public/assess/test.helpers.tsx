@@ -90,7 +90,7 @@ export const importExportForm: AssessmentFormResponse = {
 
 export const emptyDraft: Draft = { id: 'asg_1', status: 'DRAFT', answers: [], sectionRemarks: [], progress: { answered: 0, total: 4, pct: 0 }, lastSavedAt: null, submittedAt: null };
 
-export type MockRequest = { method: string; path: string; body: unknown; headers: Headers };
+export type MockRequest = { method: string; path: string; body: unknown; headers: Headers; search: URLSearchParams };
 export type MockReply = { status?: number; body?: unknown } | undefined;
 export type MockHandler = (req: MockRequest) => MockReply;
 
@@ -108,7 +108,7 @@ export function mockApi(...handlers: MockHandler[]) {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
-    const req: MockRequest = { method: (init?.method ?? 'GET').toUpperCase(), path, body, headers: new Headers(init?.headers) };
+    const req: MockRequest = { method: (init?.method ?? 'GET').toUpperCase(), path, body, headers: new Headers(init?.headers), search: url.searchParams };
     calls.push(req);
     for (const handler of handlers) {
       const reply = handler(req);

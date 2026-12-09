@@ -20,7 +20,15 @@ export function statusPillVariant(status: AssessmentStatus): PillVariant {
   return status === 'SUBMITTED' ? 'success' : 'warn';
 }
 
-type AssessorFields = Pick<HistoryRow, 'kind' | 'assessorName' | 'assessor'>;
+type AssessorFields = Pick<HistoryRow, 'kind' | 'assessorName' | 'assessor' | 'anonymous'>;
+
+/** A self-assessment is not tied to a cycle (one opened before that rule still names its own). */
+export const NO_CYCLE = { code: '—', name: 'Any time' } as const;
+
+/** The row's cycle, or `NO_CYCLE` for a self-assessment made outside any cycle. */
+export function cycleOf(row: Pick<HistoryRow, 'cycle'>): { code: string; name: string } {
+  return row.cycle ?? NO_CYCLE;
+}
 
 /** A customer's identity the API did not send (privacy setting off for this viewer). */
 export function isIdentityHidden(row: Pick<HistoryRow, 'kind' | 'assessor'>): boolean {
@@ -41,7 +49,8 @@ export function canOpenAssessment(row: Pick<HistoryRow, 'kind'>, canViewDetails:
 export function assessorLabel(row: AssessorFields): string {
   if (row.assessorName) return row.assessorName;
   if (row.kind === 'SELF') return 'Self-assessment';
-  return isIdentityHidden(row) ? 'Identity hidden' : 'Unknown assessor';
+  if (isIdentityHidden(row)) return row.anonymous ? 'Anonymous' : 'Identity hidden';
+  return 'Unknown assessor';
 }
 
 /** The row's answer mode; without `answerMode` on the wire, a row scored by direction is an IMPORT_EXPORT one. */

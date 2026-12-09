@@ -10,7 +10,7 @@ import { formatInt, formatRating } from '@/lib/format';
 
 import { DRAFT_SCORE_LABEL, HiddenScore } from './HiddenScore';
 import styles from './history.module.css';
-import { assessorLabel, canOpenAssessment, isIdentityHidden, isScoreHidden, KIND_LABELS, kindVariant, rowAnswerMode, STATUS_LABELS, statusPillVariant, submittedCell, SURVEY_LABELS, surveyVariant, TYPE_LABELS } from './historyLabels';
+import { assessorLabel, canOpenAssessment, cycleOf, isIdentityHidden, isScoreHidden, KIND_LABELS, kindVariant, rowAnswerMode, STATUS_LABELS, statusPillVariant, submittedCell, SURVEY_LABELS, surveyVariant, TYPE_LABELS } from './historyLabels';
 import { useMediaQuery } from './useMediaQuery';
 
 export type HistoryTableProps = {
@@ -27,7 +27,7 @@ export type HistoryTableProps = {
   /** The session holds `assessments.details`: without it a customer row does not open. */
   canViewDetails: boolean;
   /** Cycle id → IANA zone, for the submitted column. */
-  tzOf: (cycleId: string) => string;
+  tzOf: (cycleId: string | undefined) => string;
   filtered: boolean;
   onClearFilters: () => void;
 };
@@ -118,11 +118,11 @@ export function HistoryTable({ rows, loading, sort, onSortChange, statusFilter =
     return (
       <ul className={styles.cards} aria-label="Assessments">
         {rows.map((row) => {
-          const tz = tzOf(row.cycle.id);
+          const tz = tzOf(row.cycle?.id);
           const content = (
             <>
               <span className={styles.cardTop}>
-                <span className={styles.cardCycle}>{row.cycle.code}</span>
+                <span className={styles.cardCycle}>{cycleOf(row).code}</span>
                 <Pill variant={statusPillVariant(row.status)} size="sm">
                   {STATUS_LABELS[row.status]}
                 </Pill>
@@ -166,9 +166,9 @@ export function HistoryTable({ rows, loading, sort, onSortChange, statusFilter =
       header: 'Cycle',
       cell: (r) => (
         <span className={styles.cycle}>
-          <span className={styles.cycleCode}>{r.cycle.code}</span>
-          <span className={styles.cycleName} title={r.cycle.name}>
-            {r.cycle.name}
+          <span className={styles.cycleCode}>{cycleOf(r).code}</span>
+          <span className={styles.cycleName} title={cycleOf(r).name}>
+            {cycleOf(r).name}
           </span>
         </span>
       ),
@@ -206,6 +206,11 @@ export function HistoryTable({ rows, loading, sort, onSortChange, statusFilter =
       cell: (r) => (
         <span className={styles.assessor}>
           <span className={cn(styles.assessorName, isIdentityHidden(r) && styles.identityHidden)}>{assessorLabel(r)}</span>
+          {r.anonymous && !isIdentityHidden(r) ? (
+            <Pill variant="neutral" dot={false} size="sm" title="The customer asked that the operator and its airport never see who answered">
+              Anonymous
+            </Pill>
+          ) : null}
           {r.assessorEmailMasked ? (
             <span className={styles.assessorEmail} title={r.assessorEmailMasked}>
               {r.assessorEmailMasked}
@@ -235,7 +240,7 @@ export function HistoryTable({ rows, loading, sort, onSortChange, statusFilter =
       ),
     },
     // Sorted by the date it shows: the submission, or a draft's last save (`activityAt`).
-    { id: 'activityAt', header: 'Submitted', width: 172, sortable: true, mono: true, hideBelow: 'md', cell: (r) => <Submitted row={r} tz={tzOf(r.cycle.id)} /> },
+    { id: 'activityAt', header: 'Submitted', width: 172, sortable: true, mono: true, hideBelow: 'md', cell: (r) => <Submitted row={r} tz={tzOf(r.cycle?.id)} /> },
     { id: 'score', header: 'Score', width: 110, align: 'right', mono: true, cell: scoreOf },
   ];
 

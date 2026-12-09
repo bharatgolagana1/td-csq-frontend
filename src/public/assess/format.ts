@@ -1,6 +1,6 @@
 import { parseISO } from 'date-fns';
 
-import { type PublicInvitation, type SurveyType } from '@/api/publicAssess.types';
+import { type InvitationState, type PublicInvitation, type PublicSurvey, type SurveyType } from '@/api/publicAssess.types';
 import { DEFAULT_TZ, describeTimeZone, formatDateTime, formatRelative } from '@/lib/format';
 
 /* Small formatters for the public page: everything in the cycle's time zone
@@ -50,4 +50,23 @@ export function stakeholderLabel(type: 'FF' | 'CB' | undefined): string | null {
   if (type === 'FF') return 'Freight forwarder';
   if (type === 'CB') return 'Customs broker';
   return null;
+}
+
+/** The surveys the link opens (one when an older server sends no list). */
+export function surveysOf(invitation: PublicInvitation): PublicSurvey[] {
+  if (invitation.surveys && invitation.surveys.length > 0) return invitation.surveys;
+  return [{ surveyType: invitation.surveyType, state: invitation.state, submittedAt: invitation.submittedAt }];
+}
+
+const OPEN_STATES: readonly InvitationState[] = ['SENT', 'OPENED', 'VERIFIED'];
+
+/** A survey the participant can still answer. */
+export function isOpenSurvey(survey: PublicSurvey): boolean {
+  return OPEN_STATES.includes(survey.state);
+}
+
+/** "Domestic survey", or "Domestic and International surveys" for a link that opens both. */
+export function surveysLabel(surveyTypes: readonly SurveyType[]): string {
+  const labels = surveyTypes.map(surveyTypeLabel);
+  return `${labels.join(' and ')} ${labels.length > 1 ? 'surveys' : 'survey'}`;
 }

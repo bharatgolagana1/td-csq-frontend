@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SelfAssessment } from '@/api/assessments.types';
-import { type CurrentCycle } from '@/api/sampling.types';
+import { type SelfAssessment, type SelfOverview } from '@/api/assessments.types';
 import { AuthProvider, type Session } from '@/auth/session';
 import { ToastProvider } from '@/design/primitives';
 import { COMPLETE, FORM, REMARKS } from '@/features/assessmentForm/testFixtures';
@@ -18,16 +17,17 @@ vi.mock('@/auth/keycloak', () => ({
   getAccessToken: vi.fn(),
   forceRefreshToken: vi.fn(),
 }));
-vi.mock('@/api/sampling', () => ({ useCurrentCycles: vi.fn() }));
+const start = { mutate: vi.fn(), isPending: false };
 vi.mock('@/api/assessments', () => ({
-  useSelfAssessment: vi.fn(),
+  useSelfTypes: vi.fn(),
+  useSelfOverview: vi.fn(),
+  useStartSelfAssessment: vi.fn(() => start),
   useSaveSelfAnswers: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({ lastSavedAt: null }) })),
   useSaveSelfRemarks: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({ sectionRemarks: [], lastSavedAt: null }) })),
   useSubmitSelfAssessment: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}) })),
 }));
 
-import { useSaveSelfRemarks, useSelfAssessment } from '@/api/assessments';
-import { useCurrentCycles } from '@/api/sampling';
+import { useSaveSelfRemarks, useSelfOverview, useSelfTypes, useStartSelfAssessment } from '@/api/assessments';
 
 import SelfAssessmentPage from './SelfAssessmentPage';
 
@@ -40,34 +40,12 @@ const SESSION: Session = {
   memberships: [],
 };
 
-const CYCLE: CurrentCycle = {
-  cycle: {
-    id: 'cy1',
-    code: 'CSQ-26H2',
-    name: 'CSQ 2026 H2',
-    type: 'BOTH',
-    status: 'SAMPLING_OPEN',
-    tz: 'Asia/Kolkata',
-    minSampleSize: 30,
-    sampling: { start: { wall: '2026-10-01T00:00', utc: '2026-09-30T18:30:00.000Z' }, end: { wall: '2026-10-10T23:59', utc: '2026-10-10T18:29:00.000Z' } },
-    assessment: { start: { wall: '2026-10-15T00:00', utc: '2026-10-14T18:30:00.000Z' }, end: { wall: '2026-11-14T23:59', utc: '2026-11-14T18:29:00.000Z' } },
-  },
-  participant: {
-    cycleId: 'cy1',
-    acoId: 'org-csc',
-    surveyTypes: ['DOMESTIC', 'INTERNATIONAL'],
-    requiredSampleSize: 30,
-    sampling: { status: 'IN_PROGRESS', selectedCount: 12, lockedAt: null, lockedBy: null, unlockedAt: null, unlockedBy: null, unlockReason: null },
-  },
-  nextDeadline: null,
-};
-
 function self(status: 'DRAFT' | 'SUBMITTED'): SelfAssessment {
   return {
     ...FORM,
     assessment: {
       id: 'a1',
-      cycleId: 'cy1',
+      cycleId: null,
       acoId: 'org-csc',
       airportId: 'ap-del',
       surveyId: 's1',
@@ -95,7 +73,10 @@ function mount(path = '/self-assessment') {
       <ToastProvider>
         <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AuthProvider session={SESSION}>
-            <SelfAssessmentPage />
+            <Routes>
+              <Route path="/self-assessment" element={<SelfAssessmentPage />} />
+              <Route path="/history/:id" element={<p>history detail</p>} />
+            </Routes>
           </AuthProvider>
         </MemoryRouter>
       </ToastProvider>
@@ -103,145 +84,67 @@ function mount(path = '/self-assessment') {
   );
 }
 
-const current = vi.mocked(useCurrentCycles);
-const selfQuery = vi.mocked(useSelfAssessment);
+const types = vi.mocked(useSelfTypes);
+const overview = vi.mocked(useSelfOverview);
+
+function overviewOf(data: Partial<SelfOverview>) {
+  return { isPending: false, isError: false, data: { surveyType: 'DOMESTIC', draft: null, lastSubmitted: null, ...data } } as unknown as ReturnType<typeof useSelfOverview>;
+}
 
 describe('SelfAssessmentPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    selfQuery.mockReturnValue({ isPending: true } as unknown as ReturnType<typeof useSelfAssessment>);
+    types.mockReturnValue({ isPending: false, isError: false, data: { surveyTypes: ['DOMESTIC', 'INTERNATIONAL'] } } as unknown as ReturnType<typeof useSelfTypes>);
+    overview.mockReturnValue(overviewOf({}));
   });
 
-  it('shows skeletons while the current cycle loads', () => {
-    current.mockReturnValue({ isPending: true, isError: false } as unknown as ReturnType<typeof useCurrentCycles>);
+  it('shows a skeleton while the survey types load', () => {
+    types.mockReturnValue({ isPending: true, isError: false } as unknown as ReturnType<typeof useSelfTypes>);
     mount();
     expect(screen.getByRole('heading', { level: 1, name: 'Self-assessment' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Loading the current cycle')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByLabelText('Loading your survey types')).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('explains when there is no cycle to act on', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [] } as unknown as ReturnType<typeof useCurrentCycles>);
+  it('is available any time: says which self-assessment a cycle uses, and starts the first one', async () => {
     mount();
-    expect(screen.getByText('No cycle in progress')).toBeInTheDocument();
+    expect(screen.getByText(/Rate your own service whenever you like\. Each cycle's report uses the latest self-assessment you submitted before its assessment window closed\./)).toBeInTheDocument();
     expect(screen.getByText(/never enter the published rating/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Domestic' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('No domestic self-assessment yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start the self-assessment' }));
+    expect(vi.mocked(useStartSelfAssessment)).toHaveBeenCalledWith('DOMESTIC');
+    expect(start.mutate).toHaveBeenCalledTimes(1);
   });
 
-  it('offers History once the window has closed', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [{ ...CYCLE, cycle: { ...CYCLE.cycle, status: 'SCORED' } }] } as unknown as ReturnType<typeof useCurrentCycles>);
+  it('after a submission: when it was submitted, a new one, and the way to it in history', async () => {
+    overview.mockReturnValue(overviewOf({ lastSubmitted: { id: 'a9', submittedAt: '2026-10-05T06:34:00.000Z', answerMode: 'SINGLE' } }));
     mount();
-    expect(screen.getByText('Self-assessment closed for CSQ 2026 H2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View in history' })).toBeInTheDocument();
+    expect(screen.getByText('Latest self-assessment')).toBeInTheDocument();
+    expect(screen.getByText(/5 Oct 2026, 12:04/)).toBeInTheDocument();
+    expect(screen.getByText(/Every cycle that closes from now on uses it, until you submit a newer one\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start a new self-assessment' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'View it in history' }));
+    expect(await screen.findByText('history detail')).toBeInTheDocument();
   });
 
-  it('renders the stepper for an open draft with one tab per survey type', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE] } as unknown as ReturnType<typeof useCurrentCycles>);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: self('DRAFT') } as unknown as ReturnType<typeof useSelfAssessment>);
-    mount('/self-assessment?type=INTERNATIONAL');
-    expect(selfQuery).toHaveBeenLastCalledWith('cy1', 'INTERNATIONAL');
-    expect(screen.getByRole('tab', { name: 'International' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { level: 2, name: 'Cargo handling' })).toBeInTheDocument();
-    expect(screen.getAllByRole('radio')).toHaveLength(12);
-    expect(screen.getByRole('textbox', { name: 'Remarks for Cargo handling' })).toHaveValue('');
-    expect(screen.getByText(/closes 14 Nov 2026, 23:59/)).toBeInTheDocument();
-  });
-
-  it('an operator in two open cycles chooses which self-assessment to answer, kept in the URL; the current one first', async () => {
-    const second: CurrentCycle = {
-      ...CYCLE,
-      cycle: { ...CYCLE.cycle, id: 'cy2', code: 'CSQ-26X', name: 'CSQ 2026 Express', type: 'DOMESTIC', status: 'ASSESSMENT_OPEN' },
-      participant: { ...CYCLE.participant, cycleId: 'cy2', surveyTypes: ['DOMESTIC'] },
-    };
-    const published: CurrentCycle = { ...CYCLE, cycle: { ...CYCLE.cycle, id: 'cy3', code: 'CSQ-27H1', name: 'CSQ 2027 H1', status: 'PUBLISHED' } };
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE, second, published] } as unknown as ReturnType<typeof useCurrentCycles>);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: self('DRAFT') } as unknown as ReturnType<typeof useSelfAssessment>);
-    mount('/self-assessment?type=INTERNATIONAL');
-    const picker = screen.getByRole('combobox', { name: 'Cycle' });
-    // The open cycles only; the current one (first open) is shown first.
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['CSQ 2026 H2 · CSQ-26H2 · Sampling open', 'CSQ 2026 Express · CSQ-26X · Assessment open']);
-    expect(picker).toHaveValue('cy1');
-    expect(selfQuery).toHaveBeenLastCalledWith('cy1', 'INTERNATIONAL');
-
-    await userEvent.selectOptions(picker, 'cy2');
-    expect(selfQuery).toHaveBeenLastCalledWith('cy2', 'DOMESTIC');
-    expect(screen.getByRole('combobox', { name: 'Cycle' })).toHaveValue('cy2');
-    expect(screen.getByText(/CSQ 2026 Express · closes/)).toBeInTheDocument();
-    // One survey type in that cycle: no tabs.
-    expect(screen.queryByRole('tab', { name: 'International' })).toBeNull();
-  });
-
-  it('opens the cycle named in ?cycleId=, and offers no choice with a single open cycle', () => {
-    const second: CurrentCycle = { ...CYCLE, cycle: { ...CYCLE.cycle, id: 'cy2', code: 'CSQ-26X', name: 'CSQ 2026 Express', status: 'ASSESSMENT_OPEN' }, participant: { ...CYCLE.participant, cycleId: 'cy2' } };
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE, second] } as unknown as ReturnType<typeof useCurrentCycles>);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: self('DRAFT') } as unknown as ReturnType<typeof useSelfAssessment>);
-    const { unmount } = mount('/self-assessment?cycleId=cy2');
-    expect(selfQuery).toHaveBeenLastCalledWith('cy2', 'DOMESTIC');
-    expect(screen.getByRole('combobox', { name: 'Cycle' })).toHaveValue('cy2');
-    unmount();
-
-    const published: CurrentCycle = { ...CYCLE, cycle: { ...CYCLE.cycle, id: 'cy3', status: 'PUBLISHED' } };
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE, published] } as unknown as ReturnType<typeof useCurrentCycles>);
+  it('a draft in progress opens in the stepper and saves through the survey type', async () => {
+    overview.mockReturnValue(overviewOf({ draft: self('DRAFT') }));
     mount();
-    expect(screen.queryByRole('combobox', { name: 'Cycle' })).toBeNull();
-    expect(selfQuery).toHaveBeenLastCalledWith('cy1', 'DOMESTIC');
+    expect(await screen.findAllByRole('radio', { name: 'Excellent' })).not.toHaveLength(0);
+    expect(vi.mocked(useSaveSelfRemarks)).toHaveBeenCalledWith('DOMESTIC');
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull();
   });
 
-  it('a reopened draft says when it was last saved', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE] } as unknown as ReturnType<typeof useCurrentCycles>);
-    const draft = self('DRAFT');
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: { ...draft, assessment: { ...draft.assessment, lastSavedAt: '2026-10-05T06:30:00.000Z' } } } as unknown as ReturnType<typeof useSelfAssessment>);
-    mount();
-    expect(screen.getByRole('status')).toHaveTextContent('Last saved 5 Oct 2026, 12:00 IST');
-  });
-
-  it('autosaves a section remark through the self-assessment remarks PATCH', async () => {
-    const mutateAsync = vi.fn().mockResolvedValue({ sectionRemarks: [], lastSavedAt: '2026-10-07T06:35:00.000Z' });
-    vi.mocked(useSaveSelfRemarks).mockReturnValue({ mutateAsync } as unknown as ReturnType<typeof useSaveSelfRemarks>);
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE] } as unknown as ReturnType<typeof useCurrentCycles>);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: { ...self('DRAFT'), sectionRemarks: [{ categoryId: 'c2', remark: 'Screening is thorough.' }] } } as unknown as ReturnType<typeof useSelfAssessment>);
-    mount();
-    expect(useSaveSelfRemarks).toHaveBeenLastCalledWith('cy1', 'DOMESTIC');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Remarks for Cargo handling' }), 'Our acceptance desk is quick.');
-    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith([{ categoryId: 'c1', remark: 'Our acceptance desk is quick.' }]), { timeout: 2000 });
-    // The saved remark of the other section is loaded, not re-sent.
-    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('textbox', { name: 'Remarks for Security' })).toHaveValue('Screening is thorough.');
-    expect(mutateAsync).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the submitted return read-only with its time', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE] } as unknown as ReturnType<typeof useCurrentCycles>);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: self('SUBMITTED') } as unknown as ReturnType<typeof useSelfAssessment>);
-    mount();
-    expect(screen.getByText(/Submitted on 5 Oct 2026, 12:04/)).toBeInTheDocument();
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.getByRole('heading', { level: 3, name: 'Security' })).toBeInTheDocument();
-    expect(screen.getAllByText('Very good').length).toBeGreaterThan(0);
-    expect(screen.getByText('NA')).toBeInTheDocument();
-    // Each section's remark, read-only, under its answers.
-    expect(within(screen.getByRole('region', { name: 'Cargo handling' })).getByText('Acceptance is quick; paperwork could be lighter.')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Security' })).getByText('Screening is thorough.')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).toBeNull();
-  });
-
-  it('follows the assessment’s IMPORT_EXPORT mode, open and submitted', () => {
-    current.mockReturnValue({ isPending: false, isError: false, data: [CYCLE] } as unknown as ReturnType<typeof useCurrentCycles>);
-    const draft = self('DRAFT');
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: { ...draft, assessment: { ...draft.assessment, answerMode: 'IMPORT_EXPORT' } } } as unknown as ReturnType<typeof useSelfAssessment>);
+  it('each survey type the operator runs has its own tab; one type shows no tabs', async () => {
     const { unmount } = mount();
-    // Two questions in the first section, each rated for import and export.
-    expect(screen.getAllByRole('radio')).toHaveLength(24);
-    expect(screen.getByRole('radiogroup', { name: 'How would you rate shipment acceptance? — Export' })).toBeInTheDocument();
-    // Each question has one optional comment shared by import and export.
-    expect(screen.getAllByPlaceholderText('Add a comment (optional)')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('tab', { name: 'International' }));
+    expect(overview).toHaveBeenLastCalledWith('INTERNATIONAL');
+    expect(screen.getByText('No international self-assessment yet')).toBeInTheDocument();
     unmount();
 
-    const submitted = self('SUBMITTED');
-    const answers = COMPLETE.flatMap((a) => [{ ...a, direction: 'IMPORT' as const }, { ...a, direction: 'EXPORT' as const, rating: 2 as const, na: false }]);
-    selfQuery.mockReturnValue({ isPending: false, isError: false, data: { ...submitted, assessment: { ...submitted.assessment, answerMode: 'IMPORT_EXPORT' }, answers } } as unknown as ReturnType<typeof useSelfAssessment>);
+    types.mockReturnValue({ isPending: false, isError: false, data: { surveyTypes: ['INTERNATIONAL'] } } as unknown as ReturnType<typeof useSelfTypes>);
     mount();
-    expect(screen.getAllByRole('group', { name: 'Import answer' })).toHaveLength(4);
-    expect(screen.getAllByRole('group', { name: 'Export answer' })).toHaveLength(4);
-    expect(screen.getAllByText('Fair')).toHaveLength(4);
-    expect(screen.getAllByText('4/4')).toHaveLength(2);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(overview).toHaveBeenLastCalledWith('INTERNATIONAL');
   });
 });

@@ -73,3 +73,18 @@
   color: inherit;
   text-decoration: none;
 }
+
+/* Nothing in progress: the latest submitted self-assessment and the way to start another. */
+.lastText {
+  margin: 0;
+  color: var(--ink-2);
+}
+.lastText strong {
+  color: var(--ink);
+}
+.lastActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}

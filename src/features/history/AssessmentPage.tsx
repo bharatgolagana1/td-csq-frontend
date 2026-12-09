@@ -13,7 +13,7 @@ import { DEFAULT_TZ, describeTimeZone, formatDateTime, formatInt, formatRating, 
 
 import { DRAFT_SCORE_LABEL, HiddenScore } from './HiddenScore';
 import styles from './history.module.css';
-import { assessorLabel, isIdentityHidden, isScoreHidden, KIND_LABELS, kindVariant, rowAnswerMode, STATUS_LABELS, statusPillVariant, SURVEY_LABELS, surveyVariant, TYPE_LABELS } from './historyLabels';
+import { assessorLabel, cycleOf, isIdentityHidden, isScoreHidden, KIND_LABELS, kindVariant, rowAnswerMode, STATUS_LABELS, statusPillVariant, SURVEY_LABELS, surveyVariant, TYPE_LABELS } from './historyLabels';
 
 function DetailSkeleton() {
   return (
@@ -46,7 +46,7 @@ export default function AssessmentPage() {
   const query = useAssessment(id);
   const data = query.data;
   // The cycle carries the zone; readable only with cycles.view, else the default zone.
-  const cycle = useCycle(data?.cycle.id, hasTask('cycles.view'));
+  const cycle = useCycle(data?.cycle?.id, hasTask('cycles.view'));
   const tz = cycle.data?.tz ?? DEFAULT_TZ;
   const zone = describeTimeZone(tz);
   const scoreHidden = data !== undefined && isScoreHidden(data, hasTask('assessments.scores'));
@@ -60,7 +60,7 @@ export default function AssessmentPage() {
       <PageHeader
         eyebrow="History"
         title={title}
-        context={data ? `${data.operator.name} · ${data.cycle.name}` : undefined}
+        context={data ? `${data.operator.name} · ${data.cycle ? data.cycle.name : 'not tied to a cycle'}` : undefined}
         meta={
           data ? (
             <Pill variant={surveyVariant(data.surveyType)} dot={false}>
@@ -68,7 +68,7 @@ export default function AssessmentPage() {
             </Pill>
           ) : undefined
         }
-        breadcrumbs={[{ label: 'History', to: '..' }, { label: data?.cycle.code ?? '…' }]}
+        breadcrumbs={[{ label: 'History', to: '..' }, { label: data ? (data.cycle?.code ?? title) : '…' }]}
         actions={
           <Link to=".." className={styles.backLink}>
             <Icon name="chevron-left" size={18} /> Back to history
@@ -90,7 +90,10 @@ export default function AssessmentPage() {
             <KeyValue
               columns={3}
               items={[
-                { key: 'Cycle', value: `${data.cycle.code} · ${data.cycle.name}` },
+                {
+                  key: 'Cycle',
+                  value: data.cycle ? `${cycleOf(data).code} · ${cycleOf(data).name}` : 'Not tied to a cycle · each cycle uses the latest self-assessment submitted before it closes',
+                },
                 { key: 'Operator', value: data.operator.name },
                 { key: 'Survey', value: `${SURVEY_LABELS[data.surveyType]} · ${data.survey.name} v${data.survey.version}` },
                 {
@@ -108,7 +111,8 @@ export default function AssessmentPage() {
                     <span className={styles.identity}>
                       <span className={isIdentityHidden(data) ? styles.identityHidden : undefined}>{assessorLabel(data)}</span>
                       {data.assessor.email ? <span className={styles.identityEmail}>{data.assessor.email}</span> : null}
-                      {isIdentityHidden(data) ? <Tag tone="outline">Privacy setting</Tag> : null}
+                      {isIdentityHidden(data) ? <Tag tone="outline">{data.anonymous ? 'Submitted anonymously' : 'Privacy setting'}</Tag> : null}
+                      {data.anonymous && !isIdentityHidden(data) ? <Tag tone="outline">Submitted anonymously · hidden from the operator</Tag> : null}
                     </span>
                   ),
                 },

@@ -13,7 +13,9 @@ import {
   type PublicInvitation,
   type Readiness,
   type SectionRemark,
+  type SubmitInput,
   type SubmitResult,
+  type SurveyType,
 } from './publicAssess.types';
 
 /* Transport for /public/assess/:token (backend §6 "public participant flow").
@@ -22,12 +24,15 @@ import {
 
 const base = (token: string) => `/public/assess/${encodeURIComponent(token)}`;
 
+/** Which survey of the link (`?surveyType=`); omitted, the server takes the link's first open one. */
+const which = (surveyType?: SurveyType) => (surveyType ? { surveyType } : undefined);
+
 export const publicAssessKeys = {
   all: ['publicAssess'] as const,
   invitation: (token: string) => ['publicAssess', token, 'invitation'] as const,
-  form: (token: string) => ['publicAssess', token, 'form'] as const,
-  draft: (token: string) => ['publicAssess', token, 'draft'] as const,
-  readiness: (token: string) => ['publicAssess', token, 'readiness'] as const,
+  form: (token: string, surveyType?: SurveyType) => ['publicAssess', token, surveyType ?? 'link', 'form'] as const,
+  draft: (token: string, surveyType?: SurveyType) => ['publicAssess', token, surveyType ?? 'link', 'draft'] as const,
+  readiness: (token: string, surveyType?: SurveyType) => ['publicAssess', token, surveyType ?? 'link', 'readiness'] as const,
 };
 
 /** The wire sends `draftResponse` (`{ answers, sectionRemarks, … }`); an older shape was a bare array. The app always sees `{ answers, sectionRemarks }`. */
@@ -45,14 +50,18 @@ export const publicAssessApi = {
   invitation: (token: string, signal?: AbortSignal) => api.get<PublicInvitation>(base(token), { signal }),
   requestOtp: (token: string) => api.post<OtpSent>(`${base(token)}/otp`, { body: {} }),
   verifyOtp: (token: string, otp: string) => api.post<LinkSession>(`${base(token)}/verify`, { body: { otp } }),
-  form: (token: string, linkToken: string, signal?: AbortSignal) => api.get<AssessmentFormResponse>(`${base(token)}/form`, { linkToken, signal }),
-  draft: async (token: string, linkToken: string, signal?: AbortSignal) => normaliseDraft(await api.get<unknown>(`${base(token)}/draft`, { linkToken, signal })),
-  saveAnswers: (token: string, linkToken: string, answers: AnswerInput[]) =>
-    api.patch<PatchAnswersResult>(`${base(token)}/answers`, { body: { answers }, linkToken }),
-  saveRemarks: (token: string, linkToken: string, sectionRemarks: SectionRemark[]) =>
-    api.patch<PatchSectionRemarksResult>(`${base(token)}/remarks`, { body: { sectionRemarks }, linkToken }),
-  readiness: (token: string, linkToken: string, signal?: AbortSignal) => api.get<Readiness>(`${base(token)}/readiness`, { linkToken, signal }),
-  submit: (token: string, linkToken: string) => api.post<SubmitResult | undefined>(`${base(token)}/submit`, { body: {}, linkToken }),
+  form: (token: string, linkToken: string, signal?: AbortSignal, surveyType?: SurveyType) =>
+    api.get<AssessmentFormResponse>(`${base(token)}/form`, { linkToken, signal, query: which(surveyType) }),
+  draft: async (token: string, linkToken: string, signal?: AbortSignal, surveyType?: SurveyType) =>
+    normaliseDraft(await api.get<unknown>(`${base(token)}/draft`, { linkToken, signal, query: which(surveyType) })),
+  saveAnswers: (token: string, linkToken: string, answers: AnswerInput[], surveyType?: SurveyType) =>
+    api.patch<PatchAnswersResult>(`${base(token)}/answers`, { body: { answers }, linkToken, query: which(surveyType) }),
+  saveRemarks: (token: string, linkToken: string, sectionRemarks: SectionRemark[], surveyType?: SurveyType) =>
+    api.patch<PatchSectionRemarksResult>(`${base(token)}/remarks`, { body: { sectionRemarks }, linkToken, query: which(surveyType) }),
+  readiness: (token: string, linkToken: string, signal?: AbortSignal, surveyType?: SurveyType) =>
+    api.get<Readiness>(`${base(token)}/readiness`, { linkToken, signal, query: which(surveyType) }),
+  submit: (token: string, linkToken: string, input: SubmitInput = {}, surveyType?: SurveyType) =>
+    api.post<SubmitResult | undefined>(`${base(token)}/submit`, { body: input, linkToken, query: which(surveyType) }),
 };
 
 /** Public pages retry only network failures: a 404/410/401 must surface at once. */
@@ -78,10 +87,10 @@ export function useVerifyOtp(token: string) {
   return useMutation({ mutationFn: (otp: string) => publicAssessApi.verifyOtp(token, otp) });
 }
 
-export function useAssessmentForm(token: string, linkToken: string | null) {
+export function useAssessmentForm(token: string, linkToken: string | null, surveyType?: SurveyType) {
   return useQuery({
-    queryKey: publicAssessKeys.form(token),
-    queryFn: ({ signal }) => publicAssessApi.form(token, linkToken ?? '', signal),
+    queryKey: publicAssessKeys.form(token, surveyType),
+    queryFn: ({ signal }) => publicAssessApi.form(token, linkToken ?? '', signal, surveyType),
     enabled: Boolean(linkToken),
     retry: retryNetworkOnly,
     // The draft hook owns the answers once loaded; never refetch underneath it.
@@ -90,10 +99,10 @@ export function useAssessmentForm(token: string, linkToken: string | null) {
   });
 }
 
-export function useAssessmentDraftData(token: string, linkToken: string | null) {
+export function useAssessmentDraftData(token: string, linkToken: string | null, surveyType?: SurveyType) {
   return useQuery({
-    queryKey: publicAssessKeys.draft(token),
-    queryFn: ({ signal }) => publicAssessApi.draft(token, linkToken ?? '', signal),
+    queryKey: publicAssessKeys.draft(token, surveyType),
+    queryFn: ({ signal }) => publicAssessApi.draft(token, linkToken ?? '', signal, surveyType),
     enabled: Boolean(linkToken),
     retry: retryNetworkOnly,
     staleTime: Infinity,

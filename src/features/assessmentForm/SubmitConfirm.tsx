@@ -33,7 +33,7 @@ export function SubmitConfirm({ open, onClose, onConfirm, answered, total, loadi
       cancelLabel="Keep editing"
       loading={loading}
     >
-      {note ? <p className={styles.submitNote}>{note}</p> : null}
+      {note ? <div className={styles.submitNote}>{note}</div> : null}
       {error ? (
         <p role="alert" className={styles.submitError}>
           {errorMessage(error)}

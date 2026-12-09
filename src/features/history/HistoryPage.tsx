@@ -70,12 +70,12 @@ export default function HistoryPage() {
     const seen = new Map<string, string>();
     cycles.data?.data.forEach((c) => seen.set(c.id, `${c.code} · ${c.name}`));
     rows.forEach((r) => {
-      if (!seen.has(r.cycle.id)) seen.set(r.cycle.id, `${r.cycle.code} · ${r.cycle.name}`);
+      if (r.cycle && !seen.has(r.cycle.id)) seen.set(r.cycle.id, `${r.cycle.code} · ${r.cycle.name}`);
     });
     return [{ value: '', label: 'All cycles' }, ...Array.from(seen, ([value, label]) => ({ value, label }))];
   }, [cycles.data, rows]);
   const tzByCycle = useMemo(() => new Map(cycles.data?.data.map((c) => [c.id, c.tz]) ?? []), [cycles.data]);
-  const tzOf = (cycleId: string) => tzByCycle.get(cycleId) ?? DEFAULT_TZ;
+  const tzOf = (cycleId: string | undefined) => (cycleId ? tzByCycle.get(cycleId) : undefined) ?? DEFAULT_TZ;
 
   const selectedCycle = state.filters.cycleId;
   // Without assessments.details the export is the self-assessments: it never asks for customer rows (the API answers 403).

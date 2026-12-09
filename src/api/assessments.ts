@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { getAccessToken } from '@/auth/keycloak';
 
-import { type AnswerInput, type AssessmentDetail, type AssessmentExportQuery, type AssessmentListQuery, type AssessmentSummary, type HistoryRow, type PatchAnswersResult, type PatchSectionRemarksResult, type SectionRemark, type SelfAssessment, type SurveyType } from './assessments.types';
+import { type AnswerInput, type AssessmentDetail, type AssessmentExportQuery, type AssessmentListQuery, type AssessmentSummary, type HistoryRow, type PatchAnswersResult, type PatchSectionRemarksResult, type SectionRemark, type SelfAssessment, type SelfOverview, type SelfTypes, type SurveyType } from './assessments.types';
 import { api, ApiError, buildUrl, NetworkError } from './client';
 import { readSelectedOrg } from './selectedOrg';
 
@@ -19,7 +19,8 @@ export const assessmentKeys = {
   all: ['assessments'] as const,
   list: (query: AssessmentListQuery) => ['assessments', 'list', query] as const,
   detail: (id: string) => ['assessments', 'detail', id] as const,
-  self: (cycleId: string, surveyType: SurveyType) => ['assessments', 'self', cycleId, surveyType] as const,
+  selfTypes: ['assessments', 'self'] as const,
+  self: (surveyType: SurveyType) => ['assessments', 'self', surveyType] as const,
 };
 
 export function useAssessments(query: AssessmentListQuery, enabled = true) {
@@ -39,12 +40,25 @@ export function useAssessment(id: string | undefined) {
   });
 }
 
-/** The ACO's own return for a cycle and survey type; the server creates it on first access. */
-export function useSelfAssessment(cycleId: string | undefined, surveyType: SurveyType | undefined) {
+/** The survey types the operator self-assesses (its operations). */
+export function useSelfTypes() {
   return useQuery({
-    queryKey: assessmentKeys.self(cycleId ?? '', surveyType ?? 'DOMESTIC'),
-    queryFn: ({ signal }) => api.get<SelfAssessment>(`/assessments/self/${cycleId}/${surveyType}`, { signal }),
-    enabled: Boolean(cycleId && surveyType),
+    queryKey: assessmentKeys.selfTypes,
+    queryFn: ({ signal }) => api.get<SelfTypes>('/assessments/self', { signal }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * The operator's self-assessment of a survey type: the draft in progress (with
+ * its form and answers) and the latest submitted. Not tied to a cycle; reading
+ * it starts nothing.
+ */
+export function useSelfOverview(surveyType: SurveyType | undefined) {
+  return useQuery({
+    queryKey: assessmentKeys.self(surveyType ?? 'DOMESTIC'),
+    queryFn: ({ signal }) => api.get<SelfOverview>(`/assessments/self/${surveyType}`, { signal }),
+    enabled: Boolean(surveyType),
     // The draft hook owns the answers once loaded; never refetch underneath it.
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -52,28 +66,38 @@ export function useSelfAssessment(cycleId: string | undefined, surveyType: Surve
   });
 }
 
-/** Merge PATCH of changed answers (§7 "Form rules": the client may batch). */
-export function useSaveSelfAnswers(cycleId: string, surveyType: SurveyType) {
+/** Starts a self-assessment (or returns the one in progress) on the latest published survey. */
+export function useStartSelfAssessment(surveyType: SurveyType) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (answers: AnswerInput[]) => api.patch<PatchAnswersResult>(`/assessments/self/${cycleId}/${surveyType}/answers`, { body: { answers } }),
+    mutationFn: () => api.post<SelfAssessment>(`/assessments/self/${surveyType}`),
+    onSuccess: (draft) => {
+      qc.setQueryData<SelfOverview>(assessmentKeys.self(surveyType), (previous) => ({ surveyType, lastSubmitted: previous?.lastSubmitted ?? null, draft }));
+    },
+  });
+}
+
+/** Merge PATCH of changed answers (§7 "Form rules": the client may batch). */
+export function useSaveSelfAnswers(surveyType: SurveyType) {
+  return useMutation({
+    mutationFn: (answers: AnswerInput[]) => api.patch<PatchAnswersResult>(`/assessments/self/${surveyType}/answers`, { body: { answers } }),
   });
 }
 
 /** Merge PATCH of changed section remarks (an empty remark clears the section's). */
-export function useSaveSelfRemarks(cycleId: string, surveyType: SurveyType) {
+export function useSaveSelfRemarks(surveyType: SurveyType) {
   return useMutation({
-    mutationFn: (sectionRemarks: SectionRemark[]) => api.patch<PatchSectionRemarksResult>(`/assessments/self/${cycleId}/${surveyType}/remarks`, { body: { sectionRemarks } }),
+    mutationFn: (sectionRemarks: SectionRemark[]) => api.patch<PatchSectionRemarksResult>(`/assessments/self/${surveyType}/remarks`, { body: { sectionRemarks } }),
   });
 }
 
-export function useSubmitSelfAssessment(cycleId: string, surveyType: SurveyType) {
+export function useSubmitSelfAssessment(surveyType: SurveyType) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<AssessmentSummary>(`/assessments/self/${cycleId}/${surveyType}/submit`),
+    mutationFn: () => api.post<AssessmentSummary>(`/assessments/self/${surveyType}/submit`),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: assessmentKeys.self(cycleId, surveyType) });
+      // History, the overview (now without a draft) and the operator strip (its cycles now hold a submitted self-assessment).
       void qc.invalidateQueries({ queryKey: assessmentKeys.all });
-      // The operator strip and the self-assessment page both key the current cycle under this prefix.
       void qc.invalidateQueries({ queryKey: CURRENT_CYCLE_PREFIX });
     },
   });

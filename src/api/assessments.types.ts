@@ -91,7 +91,8 @@ export type AssessmentForm = { survey: FormSurvey; categories: FormCategory[] };
 /** What every assessment path returns about an assessment (no answers, no identity). */
 export type AssessmentSummary = {
   id: string;
-  cycleId: string;
+  /** Null on a self-assessment, which is not tied to a cycle. */
+  cycleId: string | null;
   acoId: string;
   airportId: string;
   surveyId: string;
@@ -131,15 +132,30 @@ export type PatchAnswersResult = Progress & { lastSavedAt: string | null };
 /** `GET …/readiness`: `complete` once every question is answered and every section has a remark (`missingSectionRemarks`: category ids). */
 export type Readiness = { answered: number; total: number; missing: string[]; missingSectionRemarks: string[]; complete: boolean };
 
-/** `GET /assessments/self/:cycleId/:surveyType`: the form, the saved answers and section remarks in one payload. */
+/** The self-assessment in progress: the form, the saved answers and section remarks in one payload. */
 export type SelfAssessment = AssessmentFormResponse & { answers: Answer[]; sectionRemarks: SectionRemark[] };
+
+/** `GET /assessments/self`: the survey types the operator self-assesses. */
+export type SelfTypes = { surveyTypes: SurveyType[] };
+
+/**
+ * `GET /assessments/self/:surveyType`: the draft in progress, if any, and the
+ * latest submitted one. Self-assessments are not tied to a cycle: each cycle
+ * uses the latest submitted before its assessment window closes.
+ */
+export type SelfOverview = {
+  surveyType: SurveyType;
+  draft: SelfAssessment | null;
+  lastSubmitted: { id: string; submittedAt: string; answerMode: AnswerMode } | null;
+};
 
 export type AssessorView = { name: string | null; email: string | null; revealed: boolean };
 
 /** `GET /assessments` rows; by default submitted ones newest first, then drafts by their latest save (`sort=-submittedAt`). */
 export type HistoryRow = {
   id: string;
-  cycle: { id: string; code: string; name: string };
+  /** Null on a self-assessment, which is not tied to a cycle. */
+  cycle: { id: string; code: string; name: string } | null;
   operator: { id: string; code: string; name: string };
   kind: AssessmentKind;
   surveyType: SurveyType;
@@ -150,6 +166,8 @@ export type HistoryRow = {
   assessorName: string | null;
   assessorEmailMasked: string | null;
   assessor: AssessorView;
+  /** The customer chose "Submit anonymously": only platform staff see who answered. */
+  anonymous?: boolean;
   status: AssessmentStatus;
   progress: Progress;
   startedAt: string;

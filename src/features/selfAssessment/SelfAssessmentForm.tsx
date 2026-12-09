@@ -1,22 +1,21 @@
-import { useSaveSelfAnswers, useSaveSelfRemarks, useSelfAssessment, useSubmitSelfAssessment } from '@/api/assessments';
-import { type SurveyType } from '@/api/assessments.types';
-import { type CurrentCycleSummary } from '@/api/sampling.types';
+import { useSaveSelfAnswers, useSaveSelfRemarks, useSubmitSelfAssessment } from '@/api/assessments';
+import { type SelfAssessment, type SurveyType } from '@/api/assessments.types';
 import { useSession } from '@/auth/session';
-import { Banner, Skeleton, useToast } from '@/design/primitives';
-import { QueryError } from '@/design/primitives/QueryError/QueryError';
-import { AnswerSummary, AssessmentStepper, groupsFromForm } from '@/features/assessmentForm';
-import { describeTimeZone, formatDateTime } from '@/lib/format';
+import { Skeleton, useToast } from '@/design/primitives';
+import { AssessmentStepper } from '@/features/assessmentForm';
+import { DEFAULT_TZ } from '@/lib/format';
 
 import styles from './selfAssessment.module.css';
 
 export type SelfAssessmentFormProps = {
-  cycle: Pick<CurrentCycleSummary, 'id' | 'tz'>;
   surveyType: SurveyType;
+  /** The self-assessment in progress (form, answers and remarks). */
+  draft: SelfAssessment;
 };
 
-const SELF_NOTE = 'Self scores are reported beside customer scores and never enter the published rating.';
+export const SELF_NOTE = 'Self scores are reported beside customer scores and never enter the published rating.';
 
-function FormSkeleton() {
+export function FormSkeleton() {
   return (
     <div className={styles.skeleton} aria-busy="true" aria-label="Loading the self-assessment">
       <div className={styles.skeletonRail}>
@@ -34,47 +33,31 @@ function FormSkeleton() {
   );
 }
 
-/** Binds the shared stepper to the signed-in self-assessment API; read-only once submitted. */
-export function SelfAssessmentForm({ cycle, surveyType }: SelfAssessmentFormProps) {
+/** Binds the shared stepper to the self-assessment in progress; submitting locks it and the page offers a new one. */
+export function SelfAssessmentForm({ surveyType, draft }: SelfAssessmentFormProps) {
   const { org } = useSession();
   const toast = useToast();
-  const query = useSelfAssessment(cycle.id, surveyType);
-  const save = useSaveSelfAnswers(cycle.id, surveyType);
-  const saveRemarks = useSaveSelfRemarks(cycle.id, surveyType);
-  const submit = useSubmitSelfAssessment(cycle.id, surveyType);
-
-  if (query.isPending) return <FormSkeleton />;
-  if (query.isError) return <QueryError error={query.error} title="Could not load the self-assessment" onRetry={() => void query.refetch()} />;
-
-  const data = query.data;
-  const answerMode = data.assessment.answerMode ?? 'SINGLE';
-  if (data.assessment.status === 'SUBMITTED') {
-    const at = data.assessment.submittedAt;
-    return (
-      <div className={styles.submitted}>
-        <Banner tone="success" title={`Submitted${at ? ` on ${formatDateTime(at, cycle.tz)} ${describeTimeZone(cycle.tz)}` : ''}`}>
-          Your answers are locked. {SELF_NOTE}
-        </Banner>
-        <AnswerSummary groups={groupsFromForm(data, data.answers, answerMode, data.sectionRemarks)} answerMode={answerMode} />
-      </div>
-    );
-  }
+  const save = useSaveSelfAnswers(surveyType);
+  const saveRemarks = useSaveSelfRemarks(surveyType);
+  const submit = useSubmitSelfAssessment(surveyType);
+  const answerMode = draft.assessment.answerMode ?? 'SINGLE';
 
   return (
     <div className={styles.form}>
       <AssessmentStepper
-        form={data}
-        draft={data.answers}
+        form={draft}
+        draft={draft.answers}
         answerMode={answerMode}
-        remarks={data.sectionRemarks}
+        remarks={draft.sectionRemarks}
         onSave={(answers) => save.mutateAsync(answers)}
         onSaveRemarks={(remarks) => saveRemarks.mutateAsync(remarks)}
         onSubmit={() => submit.mutateAsync()}
-        storageKey={`csq.self.${org.id}.${cycle.id}.${surveyType}`}
-        tz={cycle.tz}
-        lastSavedAt={data.assessment.lastSavedAt}
-        submitNote={SELF_NOTE}
-        onSubmitted={() => toast.success('Self-assessment submitted', { description: 'Your answers are now locked.' })}
+        // One queue per draft: each self-assessment is its own document.
+        storageKey={`csq.self.${org.id}.${draft.assessment.id}`}
+        tz={DEFAULT_TZ}
+        lastSavedAt={draft.assessment.lastSavedAt}
+        submitNote={`${SELF_NOTE} Every cycle that closes from now on uses this one, until you submit a newer one.`}
+        onSubmitted={() => toast.success('Self-assessment submitted', { description: 'Cycles closing from now on use it.' })}
       />
     </div>
   );

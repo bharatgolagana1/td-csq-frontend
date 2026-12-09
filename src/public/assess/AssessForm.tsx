@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorMessage, errorRequestId } from '@/api/client';
 import { publicAssessApi, useAssessmentDraftData, useAssessmentForm } from '@/api/publicAssess';
-import { type AnswerInput, type LinkSession, type PublicInvitation, type SectionRemark } from '@/api/publicAssess.types';
+import { type AnswerInput, type LinkSession, type PublicInvitation, type SectionRemark, type SurveyType } from '@/api/publicAssess.types';
 import { Icon } from '@/design/icons';
-import { Button, EmptyState, Skeleton } from '@/design/primitives';
+import { Button, Checkbox, EmptyState, Skeleton } from '@/design/primitives';
 import { AssessmentStepper } from '@/features/assessmentForm';
 
 import styles from './assess.module.css';
@@ -16,6 +16,10 @@ export type AssessFormProps = {
   token: string;
   session: LinkSession;
   invitation: PublicInvitation;
+  /** The survey of the link this form answers. */
+  surveyType: SurveyType;
+  /** The link opens more than one survey: the form offers the way back to the list. */
+  multi?: boolean;
   /** True when the verified session came from sessionStorage (reload / return within 12 h). */
   resumed: boolean;
   actions: AssessActions;
@@ -23,9 +27,13 @@ export type AssessFormProps = {
   onProgress?: (fraction: number) => void;
 };
 
-/** The replay queue in localStorage is keyed by the link token (same key string as the sessionStorage session; different store). */
-export function draftStorageKey(token: string): string {
-  return `csq.assess.${token}`;
+/**
+ * The replay queue in localStorage is keyed by the link token (same key string
+ * as the sessionStorage session; different store), and by the survey type when
+ * the link opens more than one survey.
+ */
+export function draftStorageKey(token: string, surveyType?: SurveyType): string {
+  return surveyType ? `csq.assess.${token}.${surveyType}` : `csq.assess.${token}`;
 }
 
 function FormSkeleton() {
@@ -49,9 +57,11 @@ function FormSkeleton() {
  * expired link or an already-submitted assessment move the machine instead of
  * showing an inline error.
  */
-export function AssessForm({ token, session, invitation, resumed, actions, onProgress }: AssessFormProps) {
-  const form = useAssessmentForm(token, session.sessionToken);
-  const draft = useAssessmentDraftData(token, session.sessionToken);
+export function AssessForm({ token, session, invitation, surveyType, multi = false, resumed, actions, onProgress }: AssessFormProps) {
+  const form = useAssessmentForm(token, session.sessionToken, surveyType);
+  const draft = useAssessmentDraftData(token, session.sessionToken, surveyType);
+  // "Submit anonymously": the operator and its airport never see who answered; ACFI still can.
+  const [anonymous, setAnonymous] = useState(false);
   // The heading exists only once both loads are in; focus it then (announces the questionnaire on verify / resume).
   const heading = useFocusHeading<HTMLHeadingElement>(Boolean(form.data && draft.data));
   const submittedAt = useRef<string | null>(null);
@@ -66,38 +76,38 @@ export function AssessForm({ token, session, invitation, resumed, actions, onPro
   const save = useCallback(
     async (answers: AnswerInput[]) => {
       try {
-        return await publicAssessApi.saveAnswers(token, linkToken, answers);
+        return await publicAssessApi.saveAnswers(token, linkToken, answers, surveyType);
       } catch (e) {
         routeFlowError(e, actions);
         throw e;
       }
     },
-    [token, linkToken, actions],
+    [token, linkToken, actions, surveyType],
   );
 
   const saveRemarks = useCallback(
     async (remarks: SectionRemark[]) => {
       try {
-        return await publicAssessApi.saveRemarks(token, linkToken, remarks);
+        return await publicAssessApi.saveRemarks(token, linkToken, remarks, surveyType);
       } catch (e) {
         routeFlowError(e, actions);
         throw e;
       }
     },
-    [token, linkToken, actions],
+    [token, linkToken, actions, surveyType],
   );
 
   const submit = useCallback(async () => {
     try {
-      const result = await publicAssessApi.submit(token, linkToken);
+      const result = await publicAssessApi.submit(token, linkToken, { anonymous }, surveyType);
       submittedAt.current = result?.submittedAt ?? new Date().toISOString();
     } catch (e) {
       routeFlowError(e, actions);
       throw e;
     }
-  }, [token, linkToken, actions]);
+  }, [token, linkToken, actions, anonymous, surveyType]);
 
-  const submitted = useCallback(() => actions.submitted(submittedAt.current ?? new Date().toISOString()), [actions]);
+  const submitted = useCallback(() => actions.submitted(submittedAt.current ?? new Date().toISOString(), multi ? surveyType : undefined), [actions, multi, surveyType]);
 
   const progress = useCallback((p: { answered: number; total: number }) => onProgress?.(p.total === 0 ? 0 : p.answered / p.total), [onProgress]);
 
@@ -142,8 +152,13 @@ export function AssessForm({ token, session, invitation, resumed, actions, onPro
   return (
     <div className={styles.formWrap}>
       <header className={styles.formHead}>
+        {multi ? (
+          <Button variant="ghost" size="sm" className={styles.backLink} icon={<Icon name="chevron-left" size={16} />} onClick={actions.backToSurveys}>
+            Your surveys
+          </Button>
+        ) : null}
         <p className={styles.eyebrow}>
-          {invitation.cycle.name} · {surveyTypeLabel(invitation.surveyType)} survey
+          {invitation.cycle.name} · {surveyTypeLabel(surveyType)} survey
         </p>
         <h1 id="assess-form-title" className={`${styles.title} ${styles.formTitle}`} tabIndex={-1} ref={heading}>
           {form.data.survey.name}
@@ -177,11 +192,22 @@ export function AssessForm({ token, session, invitation, resumed, actions, onPro
         onSubmit={submit}
         onSubmitted={submitted}
         onProgress={progress}
-        storageKey={draftStorageKey(token)}
+        storageKey={draftStorageKey(token, multi ? surveyType : undefined)}
         tz={cycleTz(invitation)}
         lastSavedAt={draft.data.lastSavedAt ?? form.data.assessment.lastSavedAt}
         readOnly={draft.data.status === 'SUBMITTED'}
-        submitNote={`Your answers reach ${invitation.operator.name} only in aggregate. Nobody there sees an individual response.`}
+        submitNote={
+          <>
+            Your answers reach {invitation.operator.name} only in aggregate. Nobody there sees an individual response.
+            <Checkbox
+              className={styles.anonymous}
+              label="Submit anonymously"
+              description={`${invitation.operator.name} and its airport will never see your name with these answers. ACFI, which runs the survey, still can.`}
+              checked={anonymous}
+              onChange={(event) => setAnonymous(event.target.checked)}
+            />
+          </>
+        }
       />
     </div>
   );
