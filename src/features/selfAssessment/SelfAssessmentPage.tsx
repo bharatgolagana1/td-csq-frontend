@@ -5,7 +5,7 @@ import { errorMessage, errorRequestId } from '@/api/client';
 import { type SelfOverview, type SurveyType } from '@/api/assessments.types';
 import { useSession } from '@/auth/session';
 import { Icon } from '@/design/icons';
-import { Button, Card, EmptyState, PageHeader, Skeleton, useToast } from '@/design/primitives';
+import { Banner, Button, Card, EmptyState, PageHeader, Skeleton, useToast } from '@/design/primitives';
 import { QueryError } from '@/design/primitives/QueryError/QueryError';
 import { DEFAULT_TZ, describeTimeZone, formatDateTime } from '@/lib/format';
 
@@ -40,12 +40,21 @@ function StartCard({ surveyType, overview, canViewHistory }: { surveyType: Surve
       />
     );
   }
+  // A cycle only uses a self-assessment answered its way (one rating per question, or import and export apart).
+  const outdated = last.answerMode !== overview.answerMode;
   return (
     <Card title="Latest self-assessment" subtitle={`${SURVEY_LABELS[surveyType]} survey`}>
       <p className={styles.lastText}>
-        Submitted <strong>{formatDateTime(last.submittedAt, DEFAULT_TZ)} {describeTimeZone(DEFAULT_TZ)}</strong>. Every cycle that closes from now on uses it,
-        until you submit a newer one.
+        Submitted <strong>{formatDateTime(last.submittedAt, DEFAULT_TZ)} {describeTimeZone(DEFAULT_TZ)}</strong>.
+        {outdated ? null : ' Every cycle that closes from now on uses it, until you submit a newer one.'}
       </p>
+      {outdated ? (
+        <Banner tone="warn" className={styles.lastWarning} title="Your current cycles will not use it">
+          {overview.answerMode === 'IMPORT_EXPORT'
+            ? 'It rated each question once, and your latest cycle rates import and export separately. Start a new self-assessment so the next report has one.'
+            : 'It rated import and export separately, and your latest cycle rates each question once. Start a new self-assessment so the next report has one.'}
+        </Banner>
+      ) : null}
       <div className={styles.lastActions}>
         {startButton}
         {canViewHistory ? (

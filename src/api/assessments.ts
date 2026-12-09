@@ -72,7 +72,12 @@ export function useStartSelfAssessment(surveyType: SurveyType) {
   return useMutation({
     mutationFn: () => api.post<SelfAssessment>(`/assessments/self/${surveyType}`),
     onSuccess: (draft) => {
-      qc.setQueryData<SelfOverview>(assessmentKeys.self(surveyType), (previous) => ({ surveyType, lastSubmitted: previous?.lastSubmitted ?? null, draft }));
+      qc.setQueryData<SelfOverview>(assessmentKeys.self(surveyType), (previous) => ({
+        surveyType,
+        answerMode: previous?.answerMode ?? draft.assessment.answerMode ?? 'SINGLE',
+        lastSubmitted: previous?.lastSubmitted ?? null,
+        draft,
+      }));
     },
   });
 }

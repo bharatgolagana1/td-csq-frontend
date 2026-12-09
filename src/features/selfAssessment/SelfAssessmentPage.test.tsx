@@ -88,7 +88,7 @@ const types = vi.mocked(useSelfTypes);
 const overview = vi.mocked(useSelfOverview);
 
 function overviewOf(data: Partial<SelfOverview>) {
-  return { isPending: false, isError: false, data: { surveyType: 'DOMESTIC', draft: null, lastSubmitted: null, ...data } } as unknown as ReturnType<typeof useSelfOverview>;
+  return { isPending: false, isError: false, data: { surveyType: 'DOMESTIC', answerMode: 'SINGLE', draft: null, lastSubmitted: null, ...data } } as unknown as ReturnType<typeof useSelfOverview>;
 }
 
 describe('SelfAssessmentPage', () => {
@@ -125,6 +125,14 @@ describe('SelfAssessmentPage', () => {
     expect(screen.getByRole('button', { name: 'Start a new self-assessment' })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: 'View it in history' }));
     expect(await screen.findByText('history detail')).toBeInTheDocument();
+  });
+
+  it('warns when the latest one was answered another way than the current cycles ask, so they will not use it', () => {
+    overview.mockReturnValue(overviewOf({ answerMode: 'IMPORT_EXPORT', lastSubmitted: { id: 'a9', submittedAt: '2026-04-19T13:17:00.000Z', answerMode: 'SINGLE' } }));
+    mount();
+    expect(screen.getByText('Your current cycles will not use it')).toBeInTheDocument();
+    expect(screen.getByText(/your latest cycle rates import and export separately/)).toBeInTheDocument();
+    expect(screen.queryByText(/Every cycle that closes from now on uses it/)).toBeNull();
   });
 
   it('a draft in progress opens in the stepper and saves through the survey type', async () => {

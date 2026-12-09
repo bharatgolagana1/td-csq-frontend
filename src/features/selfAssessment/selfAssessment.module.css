@@ -88,3 +88,7 @@
   gap: var(--space-3);
   margin-top: var(--space-4);
 }
+
+.lastWarning {
+  margin-top: var(--space-4);
+}

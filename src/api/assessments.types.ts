@@ -145,6 +145,8 @@ export type SelfTypes = { surveyTypes: SurveyType[] };
  */
 export type SelfOverview = {
   surveyType: SurveyType;
+  /** The answer mode a new one would take (the operator's latest cycle's): a cycle only uses a self-assessment answered its way. */
+  answerMode: AnswerMode;
   draft: SelfAssessment | null;
   lastSubmitted: { id: string; submittedAt: string; answerMode: AnswerMode } | null;
 };
