@@ -2,7 +2,7 @@ import { type PublicInvitation } from '@/api/publicAssess.types';
 import { Icon } from '@/design/icons';
 
 import styles from './assess.module.css';
-import { cycleTz, formatZoned, surveyTypeLabel } from './format';
+import { cycleTz, formatZoned, surveysLabel, surveysOf } from './format';
 import { useFocusHeading } from './useFocusHeading';
 
 export type AssessDoneProps = {
@@ -19,7 +19,7 @@ export function AssessDone({ invitation, submittedAt }: AssessDoneProps) {
       <span className={`${styles.closedIcon} ${styles.success}`} aria-hidden="true">
         <Icon name="check" size={24} />
       </span>
-      <p className={styles.eyebrow}>Submitted · {surveyTypeLabel(invitation.surveyType)} survey</p>
+      <p className={styles.eyebrow}>Submitted · {surveysLabel(surveysOf(invitation).map((survey) => survey.surveyType))}</p>
       <h1 id="assess-done-title" className={styles.title} tabIndex={-1} ref={heading}>
         Thank you
       </h1>

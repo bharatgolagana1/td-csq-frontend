@@ -459,3 +459,46 @@
     transform: translateX(3px);
   }
 }
+
+/* ---- surveys of a link (domestic and international) ----------------------------- */
+
+.surveyList {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.surveyItem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.surveyName {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.surveyName b {
+  color: var(--ink);
+}
+.surveyDone {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--success);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.backLink {
+  margin-bottom: var(--space-3);
+}
+.anonymous {
+  margin-top: var(--space-3);
+}

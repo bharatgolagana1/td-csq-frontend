@@ -17,6 +17,19 @@ async function writeRemark(user: ReturnType<typeof userEvent.setup>, section: st
   await user.type(screen.getByRole('textbox', { name: `Remarks for ${section}` }), remark);
 }
 
+/** Answers the fixture form (two sections, their remarks) and opens the submit confirm. */
+async function completeAndOpenSubmit(user: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Domestic cargo service quality' })).toHaveFocus());
+  for (const radio of screen.getAllByRole('radio', { name: 'Excellent' })) await user.click(radio);
+  await writeRemark(user, 'Operations', 'Acceptance is quick.');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  for (const radio of await screen.findAllByRole('radio', { name: 'Very good' })) await user.click(radio);
+  await writeRemark(user, 'Security', 'Screening is thorough.');
+  await user.click(screen.getByRole('button', { name: 'Review' }));
+  await screen.findByText('Everything is answered');
+  await user.click(screen.getByRole('button', { name: 'Submit' }));
+}
+
 describe('/assess/:token state machine', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
@@ -251,7 +264,69 @@ describe('/assess/:token state machine', () => {
     expect(Object.fromEntries(remarks)).toEqual({ cat_ops: 'Acceptance is quick.', cat_sec: 'Screening is thorough.' });
     const submit = calls.find((c) => c.method === 'POST' && c.path === `${base}/submit`);
     expect(submit?.headers.get('x-csq-link-token')).toBe(session.sessionToken);
+    // Named unless the participant asks otherwise.
+    expect(submit?.body).toEqual({ anonymous: false });
     expect(window.sessionStorage.getItem(`csq.assess.${TOKEN}`)).toBeNull();
+  });
+
+  it('submit anonymously: the confirm says who will not see the name, and the submit asks for it', async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem(`csq.assess.${TOKEN}`, JSON.stringify(session));
+    const { calls } = mockApi(happyBackend());
+    renderAssess();
+    await screen.findByText('Domestic cargo service quality', { exact: false });
+    await completeAndOpenSubmit(user);
+    const dialog = await screen.findByRole('dialog');
+    const anonymous = within(dialog).getByRole('checkbox', { name: /Submit anonymously/ });
+    expect(anonymous).not.toBeChecked();
+    expect(dialog).toHaveTextContent('Delhi Cargo Services and its airport will never see your name with these answers. ACFI, which runs the survey, still can.');
+    await user.click(anonymous);
+    await user.click(within(dialog).getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('heading', { name: 'Thank you' })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST' && c.path === `${base}/submit`)?.body).toEqual({ anonymous: true });
+  });
+
+  it('one link for both surveys: lists them after the code, opens and submits each on its own, then thanks for both', async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem(`csq.assess.${TOKEN}`, JSON.stringify(session));
+    const surveys = [
+      { surveyType: 'DOMESTIC' as const, state: 'VERIFIED' as const, submittedAt: null },
+      { surveyType: 'INTERNATIONAL' as const, state: 'VERIFIED' as const, submittedAt: null },
+    ];
+    const { calls } = mockApi(happyBackend({ invitation: { state: 'VERIFIED', surveys } }));
+    renderAssess();
+
+    expect(await screen.findByRole('heading', { name: 'Your surveys' })).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Surveys' });
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringMatching(/^Domestic survey/), expect.stringMatching(/^International survey/)]);
+    await user.click(screen.getByRole('button', { name: 'Open the domestic survey' }));
+
+    await screen.findByText('Domestic cargo service quality', { exact: false });
+    expect(screen.getByText(/· Domestic survey$/)).toBeInTheDocument();
+    await completeAndOpenSubmit(user);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
+
+    // Back on the list: the domestic one is in, the international one still to do.
+    expect(await screen.findByRole('heading', { name: 'Your surveys' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Your domestic survey is submitted');
+    expect(screen.queryByRole('button', { name: 'Open the domestic survey' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open the international survey' }));
+
+    await screen.findByText('Domestic cargo service quality', { exact: false });
+    expect(screen.getByText(/· International survey$/)).toBeInTheDocument();
+    // The way back to the list, without submitting.
+    expect(screen.getByRole('button', { name: 'Your surveys' })).toBeInTheDocument();
+    await completeAndOpenSubmit(user);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByRole('heading', { name: 'Thank you' })).toBeInTheDocument();
+    expect(screen.getByText('Submitted · Domestic and International surveys')).toBeInTheDocument();
+    const submits = calls.filter((c) => c.method === 'POST' && c.path === `${base}/submit`);
+    expect(submits.map((c) => c.search.get('surveyType'))).toEqual(['DOMESTIC', 'INTERNATIONAL']);
+    // Every call of a survey names it.
+    const forms = calls.filter((c) => c.method === 'GET' && c.path === `${base}/form`);
+    expect(forms.map((c) => c.search.get('surveyType'))).toEqual(['DOMESTIC', 'INTERNATIONAL']);
+    expect(calls.filter((c) => c.method === 'PATCH').every((c) => c.search.get('surveyType') !== null)).toBe(true);
   });
 
   it('IMPORT_EXPORT form → done: rates every question for import and export in compact rows, optional comments, follow-ups on low only, and submits', async () => {

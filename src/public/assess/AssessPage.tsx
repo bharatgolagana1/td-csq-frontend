@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { Skeleton } from '@/design/primitives';
 
 import styles from './assess.module.css';
+import { AssessChooser } from './AssessChooser';
 import { AssessClosed } from './AssessClosed';
 import { AssessDone } from './AssessDone';
 import { AssessForm } from './AssessForm';
@@ -19,6 +20,7 @@ function stepFor(phase: AssessPhase): FlowStep | null {
       return 0;
     case 'otp':
       return 1;
+    case 'choose':
     case 'form':
       return 2;
     case 'done':
@@ -66,8 +68,25 @@ function AssessFlow({ token }: { token: string }) {
     case 'otp':
       screen = invitation ? <OtpScreen token={token} invitation={invitation} devOtp={phase.devOtp} onVerified={actions.verified} onExpired={actions.expired} /> : <LoadingCard />;
       break;
+    case 'choose':
+      screen = invitation ? <AssessChooser invitation={invitation} justSubmitted={phase.justSubmitted} submitted={phase.submitted} onOpen={actions.open} /> : <LoadingCard />;
+      break;
     case 'form':
-      screen = invitation ? <AssessForm token={token} session={phase.session} invitation={invitation} resumed={phase.resumed} actions={actions} onProgress={setProgress} /> : <LoadingCard />;
+      screen = invitation ? (
+        <AssessForm
+          key={phase.surveyType}
+          token={token}
+          session={phase.session}
+          invitation={invitation}
+          surveyType={phase.surveyType}
+          multi={phase.multi}
+          resumed={phase.resumed}
+          actions={actions}
+          onProgress={setProgress}
+        />
+      ) : (
+        <LoadingCard />
+      );
       break;
     case 'done':
       screen = invitation ? <AssessDone invitation={invitation} submittedAt={phase.submittedAt} /> : <LoadingCard />;

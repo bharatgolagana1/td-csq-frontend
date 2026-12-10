@@ -25,6 +25,9 @@ export type { Answer, AnswerInput, AssessmentForm, AssessmentFormResponse, Asses
 
 export type InvitationState = 'PENDING' | 'SENT' | 'OPENED' | 'VERIFIED' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
 
+/** One survey the link opens: a customer sampled for both survey types of a cycle has one link for both. */
+export type PublicSurvey = { surveyType: SurveyType; state: InvitationState; submittedAt: string | null };
+
 /** `GET /public/assess/:token` (invitations.schemas `participantStatusResponse`); 404 when the token is unknown. */
 export type PublicInvitation = {
   state: InvitationState;
@@ -51,6 +54,8 @@ export type PublicInvitation = {
   submittedAt: string | null;
   /** Same instant as `cycle.assessmentEnd` unless the window was extended. */
   expiresAt?: string;
+  /** Every survey of the link, domestic first; `state` and `surveyType` above describe the first one still open. Absent from older servers: one survey. */
+  surveys?: PublicSurvey[];
 };
 
 /** `POST /public/assess/:token/otp` (`otpResponse`). `devOtp` only with DEMO_REVEAL_OTP=true. */
@@ -64,6 +69,9 @@ export type OtpInvalidDetails = { attemptsLeft?: number; locked?: boolean };
 
 /** `RATE_LIMITED` details (resend cap 3 per 10 min, cooldown 30 s). */
 export type RateLimitedDetails = { retryAfterMs?: number; reason?: 'COOLDOWN' | 'RATE_LIMITED' };
+
+/** `POST /public/assess/:token/submit` body: `anonymous` keeps the customer's name from the operator and its airport. */
+export type SubmitInput = { anonymous?: boolean };
 
 /** `POST /public/assess/:token/submit` → the locked assessment (`assessmentResponse`). */
 export type SubmitResult = AssessmentSummary;

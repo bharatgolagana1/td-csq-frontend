@@ -6,7 +6,7 @@ import { Button } from '@/design/primitives';
 import { cn } from '@/lib/cn';
 
 import styles from './assess.module.css';
-import { closesOn, stakeholderLabel, surveyTypeLabel } from './format';
+import { closesOn, stakeholderLabel, surveysLabel, surveysOf } from './format';
 import { useFocusHeading } from './useFocusHeading';
 
 /** "m•••@bothways.test" in mono, allowed to wrap after the @ only (else mid-word as a last resort), never at an arbitrary letter. */
@@ -54,6 +54,7 @@ export function AssessLanding({ token, invitation, note, onCodeSent, onExpired }
   };
 
   const limited = isApiError(request.error, 'RATE_LIMITED');
+  const surveyTypes = surveysOf(invitation).map((survey) => survey.surveyType);
 
   return (
     <section className={styles.card} aria-labelledby="assess-landing-title">
@@ -64,7 +65,7 @@ export function AssessLanding({ token, invitation, note, onCodeSent, onExpired }
         </p>
       ) : null}
       <p className={styles.eyebrow}>
-        Cargo Service Quality · {invitation.cycle.name} · {surveyTypeLabel(invitation.surveyType)} survey
+        Cargo Service Quality · {invitation.cycle.name} · {surveysLabel(surveyTypes)}
       </p>
       <h1 id="assess-landing-title" className={styles.title} tabIndex={-1} ref={heading}>
         {invitation.operator.name}
@@ -76,14 +77,17 @@ export function AssessLanding({ token, invitation, note, onCodeSent, onExpired }
       ) : null}
       <p className={styles.lede}>
         You have been invited to rate the cargo service you receive from <strong>{invitation.operator.name}</strong>
-        {airport ? <> at {airport.name}</> : null}. It takes about ten minutes, and you can pause and come back.
+        {airport ? <> at {airport.name}</> : null}.{' '}
+        {surveyTypes.length > 1
+          ? 'This link opens both of your surveys, domestic and international; each takes about ten minutes and is submitted on its own, and you can pause and come back.'
+          : 'It takes about ten minutes, and you can pause and come back.'}
       </p>
 
       <dl className={styles.facts}>
         <dt className={styles.factKey}>Assessment</dt>
         <dd className={styles.factValue}>
           {invitation.cycle.name}
-          <span className={styles.factMuted}> · {surveyTypeLabel(invitation.surveyType)}</span>
+          <span className={styles.factMuted}> · {surveysLabel(surveyTypes)}</span>
         </dd>
         <dt className={styles.factKey}>Closes</dt>
         <dd className={styles.factValue}>

@@ -1,20 +1,30 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { isApiError } from '@/api/client';
 import { useInvitation } from '@/api/publicAssess';
-import { type LinkSession, type PublicInvitation } from '@/api/publicAssess.types';
+import { type LinkSession, type PublicInvitation, type SurveyType } from '@/api/publicAssess.types';
 
+import { isOpenSurvey, surveysOf } from './format';
 import { clearLinkSession, readLinkSession, writeLinkSession } from './linkSession';
 
 /* The /assess/:token state machine (ARCHITECTURE §6). The invitation query
    decides the opening state; the participant's actions move it forward; any
-   transport error on the way is routed back through `routeFlowError`. */
+   transport error on the way is routed back through `routeFlowError`. A link
+   that opens both of a customer's surveys (domestic and international) adds a
+   `choose` step after the code: each survey is opened, answered and submitted
+   on its own, then the participant comes back to the list. */
 
 export type AssessPhase =
   | { kind: 'loading' }
   | { kind: 'landing'; note?: 'session-ended' }
   | { kind: 'otp'; devOtp?: string }
-  | { kind: 'form'; session: LinkSession; resumed: boolean }
+  /**
+   * The link's surveys, when it opens more than one; `justSubmitted` thanks the participant for the one just in,
+   * `submitted` holds every survey submitted on this visit (the invitation may not have caught up yet).
+   */
+  | { kind: 'choose'; session: LinkSession; justSubmitted?: SurveyType; submitted?: SurveyType[] }
+  /** `multi`: the link opens more than one survey, so the form offers the way back to the list. */
+  | { kind: 'form'; session: LinkSession; resumed: boolean; surveyType: SurveyType; multi: boolean }
   | { kind: 'done'; submittedAt: string }
   | { kind: 'expired' }
   | { kind: 'submitted'; submittedAt?: string | null }
@@ -25,7 +35,11 @@ export type AssessPhase =
 export type AssessActions = {
   codeSent: (devOtp?: string) => void;
   verified: (session: LinkSession) => void;
-  submitted: (submittedAt: string) => void;
+  /** From the list of surveys: open one. */
+  open: (surveyType: SurveyType) => void;
+  /** From a survey's form: back to the list. */
+  backToSurveys: () => void;
+  submitted: (submittedAt: string, surveyType?: SurveyType) => void;
   sessionEnded: () => void;
   expired: () => void;
   alreadySubmitted: (submittedAt?: string | null) => void;
@@ -53,7 +67,8 @@ export function phaseFromInvitation(
     case 'REVOKED':
       return { kind: 'revoked' };
     default:
-      return session ? { kind: 'form', session, resumed: true } : { kind: 'landing' };
+      if (!session) return { kind: 'landing' };
+      return surveysOf(inv).length > 1 ? { kind: 'choose', session } : { kind: 'form', session, resumed: true, surveyType: inv.surveyType, multi: false };
   }
 }
 
@@ -105,14 +120,46 @@ export function useAssessFlow(token: string): { phase: AssessPhase; invitation: 
     void refetch();
   }, [refetch]);
 
+  // The actions read the latest invitation and session without re-creating themselves.
+  const latest = useRef<{ invitation: PublicInvitation | undefined; session: LinkSession | null; submitted: SurveyType[] }>({ invitation: undefined, session: null, submitted: [] });
+  latest.current.invitation = query.data;
+
   const actions = useMemo<AssessActions>(
     () => ({
       codeSent: (devOtp) => setOverride({ kind: 'otp', devOtp }),
       verified: (session) => {
         writeLinkSession(token, session);
-        setOverride({ kind: 'form', session, resumed: false });
+        latest.current.session = session;
+        const inv = latest.current.invitation;
+        const surveys = inv ? surveysOf(inv) : [];
+        if (surveys.length > 1) setOverride({ kind: 'choose', session });
+        else setOverride({ kind: 'form', session, resumed: false, surveyType: inv?.surveyType ?? 'DOMESTIC', multi: false });
       },
-      submitted: (submittedAt) => {
+      open: (surveyType) => {
+        const session = latest.current.session ?? readLinkSession(token);
+        if (!session) {
+          setOverride({ kind: 'landing', note: 'session-ended' });
+          return;
+        }
+        setOverride({ kind: 'form', session, resumed: false, surveyType, multi: true });
+      },
+      backToSurveys: () => {
+        const session = latest.current.session ?? readLinkSession(token);
+        setOverride(session ? { kind: 'choose', session, submitted: [...latest.current.submitted] } : { kind: 'landing', note: 'session-ended' });
+        void refetch();
+      },
+      submitted: (submittedAt, surveyType) => {
+        if (surveyType) latest.current.submitted = [...latest.current.submitted, surveyType];
+        const done = latest.current.submitted;
+        const inv = latest.current.invitation;
+        const remaining = inv ? surveysOf(inv).filter((survey) => isOpenSurvey(survey) && !done.includes(survey.surveyType)) : [];
+        const session = latest.current.session ?? readLinkSession(token);
+        if (surveyType && remaining.length > 0 && session) {
+          // Another survey of the link is still open: back to the list, which the refetch brings up to date.
+          setOverride({ kind: 'choose', session, justSubmitted: surveyType, submitted: [...done] });
+          void refetch();
+          return;
+        }
         clearLinkSession(token);
         setOverride({ kind: 'done', submittedAt });
       },
@@ -134,7 +181,7 @@ export function useAssessFlow(token: string): { phase: AssessPhase; invitation: 
       },
       retry,
     }),
-    [token, retry],
+    [token, retry, refetch],
   );
 
   return { phase: override ?? base, invitation: query.data ?? null, actions };

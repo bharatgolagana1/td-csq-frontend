@@ -1,112 +1,132 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { type SurveyType } from '@/api/assessments.types';
+import { useSelfOverview, useSelfTypes, useStartSelfAssessment } from '@/api/assessments';
+import { errorMessage, errorRequestId } from '@/api/client';
+import { type SelfOverview, type SurveyType } from '@/api/assessments.types';
 import { useSession } from '@/auth/session';
 import { Icon } from '@/design/icons';
-import { Button, EmptyState, PageHeader, Select, Skeleton } from '@/design/primitives';
+import { Banner, Button, Card, EmptyState, PageHeader, Skeleton, useToast } from '@/design/primitives';
 import { QueryError } from '@/design/primitives/QueryError/QueryError';
-import { describeTimeZone, formatCountdown, formatDateTime, humanise } from '@/lib/format';
-import { useStripCycle } from '@/shell/stripCycle';
+import { DEFAULT_TZ, describeTimeZone, formatDateTime } from '@/lib/format';
 
 import styles from './selfAssessment.module.css';
-import { SelfAssessmentForm } from './SelfAssessmentForm';
-import { type SelfCycleChoice, type SelfTarget, useSelfAssessmentTarget } from './useSelfAssessmentTarget';
+import { FormSkeleton, SELF_NOTE, SelfAssessmentForm } from './SelfAssessmentForm';
 
 const SURVEY_LABELS: Record<SurveyType, string> = { DOMESTIC: 'Domestic', INTERNATIONAL: 'International' };
 
-function contextOf(target: SelfTarget): string {
-  switch (target.kind) {
-    case 'open': {
-      const end = target.cycle.assessment.end.utc;
-      return `${target.cycle.name} · closes ${formatDateTime(end, target.cycle.tz)} ${describeTimeZone(target.cycle.tz)} · ${formatCountdown(end)}`;
-    }
-    case 'not-open':
-      return target.cycle.name;
-    default:
-      return "Your organisation's own return for the current cycle.";
-  }
-}
-
-/** An operator in more than one open cycle chooses which self-assessment to answer (kept in `?cycleId=`). */
-function CyclePicker({ choice }: { choice: SelfCycleChoice }) {
-  return (
-    <div className={styles.pickers}>
-      <Select
-        label="Cycle"
-        wrapperClassName={styles.picker}
-        options={choice.cycles.map((c) => ({ value: c.id, label: `${c.name} · ${c.code} · ${humanise(c.status)}` }))}
-        value={choice.cycleId}
-        hint="You are in more than one open cycle; each has its own self-assessment."
-        onChange={(e) => choice.setCycle(e.target.value)}
+/** Nothing in progress: the latest submitted one, and the way to start another. */
+function StartCard({ surveyType, overview, canViewHistory }: { surveyType: SurveyType; overview: SelfOverview; canViewHistory: boolean }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const start = useStartSelfAssessment(surveyType);
+  const label = SURVEY_LABELS[surveyType].toLowerCase();
+  const last = overview.lastSubmitted;
+  const begin = () =>
+    start.mutate(undefined, {
+      onError: (error) => toast.error(errorMessage(error), { requestId: errorRequestId(error) }),
+    });
+  const startButton = (
+    <Button variant="primary" icon={<Icon name="plus" size={18} />} loading={start.isPending} onClick={begin}>
+      {last ? 'Start a new self-assessment' : 'Start the self-assessment'}
+    </Button>
+  );
+  if (!last) {
+    return (
+      <EmptyState
+        icon="clipboard"
+        title={`No ${label} self-assessment yet`}
+        description="Rate your own service now. Once submitted, it counts for every cycle that closes after it."
+        action={startButton}
       />
-    </div>
+    );
+  }
+  // A cycle only uses a self-assessment answered its way (one rating per question, or import and export apart).
+  const outdated = last.answerMode !== overview.answerMode;
+  return (
+    <Card title="Latest self-assessment" subtitle={`${SURVEY_LABELS[surveyType]} survey`}>
+      <p className={styles.lastText}>
+        Submitted <strong>{formatDateTime(last.submittedAt, DEFAULT_TZ)} {describeTimeZone(DEFAULT_TZ)}</strong>.
+        {outdated ? null : ' Every cycle that closes from now on uses it, until you submit a newer one.'}
+      </p>
+      {outdated ? (
+        <Banner tone="warn" className={styles.lastWarning} title="Your current cycles will not use it">
+          {overview.answerMode === 'IMPORT_EXPORT'
+            ? 'It rated each question once, and your latest cycle rates import and export separately. Start a new self-assessment so the next report has one.'
+            : 'It rated import and export separately, and your latest cycle rates each question once. Start a new self-assessment so the next report has one.'}
+        </Banner>
+      ) : null}
+      <div className={styles.lastActions}>
+        {startButton}
+        {canViewHistory ? (
+          <Button variant="secondary" onClick={() => navigate(`../history/${encodeURIComponent(last.id)}`)}>
+            View it in history
+          </Button>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 
-function Body({ target, canViewHistory }: { target: SelfTarget; canViewHistory: boolean }) {
-  const navigate = useNavigate();
-  switch (target.kind) {
-    case 'loading':
-      return (
-        <div className={styles.headerSkeleton} aria-busy="true" aria-label="Loading the current cycle">
-          <Skeleton width="60%" height={14} />
-          <Skeleton height={44} radius={6} />
-        </div>
-      );
-    case 'error':
-      return <QueryError error={target.error} title="Could not load the current cycle" onRetry={target.retry} />;
-    case 'none':
-      return <EmptyState icon="cycles" title="No cycle in progress" description="Your self-assessment opens with the next cycle's sampling window. Nothing to do for now." />;
-    case 'not-open': {
-      if (target.phase === 'before') {
-        const opens = target.cycle.sampling.start.utc;
-        return <EmptyState icon="clock" title="Self-assessment not open yet" description={`${target.cycle.name} opens on ${formatDateTime(opens, target.cycle.tz)} ${describeTimeZone(target.cycle.tz)}.`} />;
-      }
-      return (
-        <EmptyState
-          icon="lock"
-          title={`Self-assessment closed for ${target.cycle.name}`}
-          description="The assessment window has ended; submitted returns stay available in History."
-          action={
-            canViewHistory ? (
-              <Button variant="primary" onClick={() => navigate(`../history?cycleId=${encodeURIComponent(target.cycle.id)}&kind=SELF`)}>
-                View in history
-              </Button>
-            ) : undefined
-          }
-        />
-      );
-    }
-    case 'open':
-      return <SelfAssessmentForm key={`${target.cycle.id}:${target.surveyType}`} cycle={target.cycle} surveyType={target.surveyType} />;
-  }
+function SurveyBody({ surveyType, canViewHistory }: { surveyType: SurveyType; canViewHistory: boolean }) {
+  const overview = useSelfOverview(surveyType);
+  if (overview.isPending) return <FormSkeleton />;
+  if (overview.isError) return <QueryError error={overview.error} title="Could not load the self-assessment" onRetry={() => void overview.refetch()} />;
+  const { draft } = overview.data;
+  if (draft) return <SelfAssessmentForm key={draft.assessment.id} surveyType={surveyType} draft={draft} />;
+  return <StartCard surveyType={surveyType} overview={overview.data} canViewHistory={canViewHistory} />;
 }
 
-/** /self-assessment — the operator's own return for the current cycle (assessments.self). */
+/**
+ * /self-assessment — the operator's own rating of its service (assessments.self),
+ * any time and as often as it likes, per survey type it runs. Each cycle's
+ * report uses the latest one submitted before its assessment window closed.
+ */
 export default function SelfAssessmentPage() {
   const { hasTask } = useSession();
-  const target = useSelfAssessmentTarget();
-  // The operator strip follows the cycle answered here.
-  useStripCycle(target.kind === 'open' || target.kind === 'not-open' ? target.cycle : null);
+  const types = useSelfTypes();
+  const [params, setParams] = useSearchParams();
+  const surveyTypes = types.data?.surveyTypes ?? [];
+  const surveyType = surveyTypes.find((type) => type === params.get('type')) ?? surveyTypes[0];
   const tabs =
-    target.kind === 'open' && target.surveyTypes.length > 1
+    surveyTypes.length > 1 && surveyType
       ? {
-          tabs: target.surveyTypes.map((t) => ({ id: t, label: SURVEY_LABELS[t] })),
-          value: target.surveyType,
-          onChange: (id: string) => target.setSurveyType(id as SurveyType),
+          tabs: surveyTypes.map((type) => ({ id: type, label: SURVEY_LABELS[type] })),
+          value: surveyType,
+          onChange: (id: string) =>
+            setParams(
+              (previous) => {
+                const next = new URLSearchParams(previous);
+                next.set('type', id);
+                return next;
+              },
+              { replace: true },
+            ),
           'aria-label': 'Survey type',
         }
       : undefined;
 
   return (
     <>
-      <PageHeader eyebrow="Operator" title="Self-assessment" context={contextOf(target)} tabs={tabs} />
-      {(target.kind === 'open' || target.kind === 'not-open') && target.choice ? <CyclePicker choice={target.choice} /> : null}
+      <PageHeader
+        eyebrow="Operator"
+        title="Self-assessment"
+        context="Rate your own service whenever you like. Each cycle's report uses the latest self-assessment you submitted before its assessment window closed."
+        tabs={tabs}
+      />
       <p className={styles.note}>
         <Icon name="info" size={16} className={styles.noteIcon} />
-        Self scores are reported beside customer scores and never enter the published rating.
+        {SELF_NOTE}
       </p>
-      <Body target={target} canViewHistory={hasTask('assessments.view')} />
+      {types.isPending ? (
+        <div className={styles.headerSkeleton} aria-busy="true" aria-label="Loading your survey types">
+          <Skeleton width="60%" height={14} />
+          <Skeleton height={44} radius={6} />
+        </div>
+      ) : types.isError ? (
+        <QueryError error={types.error} title="Could not load the self-assessment" onRetry={() => void types.refetch()} />
+      ) : surveyType ? (
+        <SurveyBody key={surveyType} surveyType={surveyType} canViewHistory={hasTask('assessments.view')} />
+      ) : null}
     </>
   );
 }
