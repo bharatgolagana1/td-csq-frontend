@@ -109,6 +109,28 @@ describe('NotificationsPage', () => {
     expect(await screen.findAllByText('CSQ 2026 H2')).not.toHaveLength(0);
   });
 
+  it('shows what SES reported and filters by it; a suppressed e-mail says why it was not sent', async () => {
+    const first = ROWS[0] as Notification;
+    const reported: Notification[] = [
+      { ...first, id: 'd1', delivery: { status: 'BOUNCED', at: '2026-10-07T09:01:00.000Z', detail: 'Permanent / NoEmail: smtp; 550 5.1.1 user unknown' } },
+      { ...first, id: 'd2', subject: 'Second try', status: 'SUPPRESSED', error: 'Not sent: an earlier e-mail to this address bounced', sentAt: null, delivery: { status: null, at: null, detail: null } },
+    ];
+    const spy = mockFetch(routes(() => ({ body: { data: reported, meta: { page: 1, pageSize: 25, total: 2 } } })));
+    renderWithProviders(<NotificationsPage />);
+    await screen.findByText('Second try');
+    const table = screen.getByRole('table', { name: 'Notifications' });
+    expect(within(table).getByText('Bounced').closest('[title]')).toHaveAttribute('title', 'Permanent / NoEmail: smtp; 550 5.1.1 user unknown');
+    expect(within(table).getAllByText('Suppressed')).not.toHaveLength(0);
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Delivery' }), 'BOUNCED');
+    await waitFor(() => expect(calledUrls(spy).some((u) => u.includes('/notifications?') && u.includes('delivery=BOUNCED'))).toBe(true));
+
+    await userEvent.click(screen.getByText('Second try'));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('heading', { name: 'Not sent' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('alert')).toHaveTextContent('Not sent: an earlier e-mail to this address bounced');
+  });
+
   it('opens the drawer with the rendered body and resends after confirmation', async () => {
     const spy = mockFetch([
       ...routes(listOk),

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { type NotificationListQuery, type NotificationStatus } from '@/api/notifications.types';
+import { type DeliveryStatus, type NotificationListQuery, type NotificationStatus } from '@/api/notifications.types';
 import { type SortState } from '@/design/primitives';
 
 /* Owns the list state of the notifications page — filters, search, page, sort —
@@ -11,11 +11,13 @@ export type NotificationFilters = {
   q: string;
   template: string;
   status: NotificationStatus | '';
+  /** What SES reported; NONE = nothing yet. */
+  delivery: DeliveryStatus | 'NONE' | '';
   cycleId: string;
   acoId: string;
 };
 
-export const EMPTY_FILTERS: NotificationFilters = { q: '', template: '', status: '', cycleId: '', acoId: '' };
+export const EMPTY_FILTERS: NotificationFilters = { q: '', template: '', status: '', delivery: '', cycleId: '', acoId: '' };
 const DEFAULT_SORT: SortState = { id: 'createdAt', dir: 'desc' };
 
 export function sortParam(sort: SortState): string {
@@ -53,6 +55,7 @@ export function useNotificationFilters() {
       q: filters.q || undefined,
       template: filters.template || undefined,
       status: filters.status || undefined,
+      delivery: filters.delivery || undefined,
       cycleId: filters.cycleId || undefined,
       acoId: filters.acoId || undefined,
       page,

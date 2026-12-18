@@ -11,10 +11,11 @@ import { QueryError } from '@/design/primitives/QueryError/QueryError';
 import { formatInt, humanise } from '@/lib/format';
 import { formatClock } from '@/lib/stamp';
 
+import { DELIVERY_OPTIONS } from './delivery';
 import { NotificationDrawer } from './NotificationDrawer';
 import styles from './notifications.module.css';
 import { NotificationsTable } from './NotificationsTable';
-import { useNotificationFilters } from './useNotificationFilters';
+import { type NotificationFilters, useNotificationFilters } from './useNotificationFilters';
 import { useRefNames } from './useRefNames';
 
 /** Auto-refresh interval of the log (WAVE1 brief: 30 s). */
@@ -93,6 +94,7 @@ export default function NotificationsPage() {
         <SearchInput value={list.filters.q} onChange={(v) => list.set('q', v)} debounce={300} placeholder="Search recipient or subject" label="Search notifications" />
         <Select aria-label="Template" options={TEMPLATE_OPTIONS} value={list.filters.template} onChange={(e) => list.set('template', e.target.value)} />
         <Select aria-label="Status" options={STATUS_OPTIONS} value={list.filters.status} onChange={(e) => list.set('status', e.target.value as NotificationStatus | '')} />
+        <Select aria-label="Delivery" options={DELIVERY_OPTIONS} value={list.filters.delivery} onChange={(e) => list.set('delivery', e.target.value as NotificationFilters['delivery'])} />
         {refs.cycleOptions.length > 0 ? (
           <Select aria-label="Cycle" options={[{ value: '', label: 'All cycles' }, ...refs.cycleOptions]} value={list.filters.cycleId} onChange={(e) => list.set('cycleId', e.target.value)} />
         ) : null}
