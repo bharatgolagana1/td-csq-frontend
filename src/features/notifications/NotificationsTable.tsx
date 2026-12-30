@@ -5,6 +5,7 @@ import { Icon } from '@/design/icons';
 import { type Column, EmptyState, type MenuItem, Pill, type SortState, Stamp, statusVariant, Table, Tag, useToast } from '@/design/primitives';
 import { humanise } from '@/lib/format';
 
+import { deliveryOf, deliveryVariant, DELIVERY_LABELS } from './delivery';
 import styles from './notifications.module.css';
 import { RefChips, type RefNames } from './RefChips';
 
@@ -21,7 +22,7 @@ export type NotificationsTableProps = {
   emptyAction?: ReactNode;
 };
 
-/** Sent at · message (subject, recipient, ref chips) · template · channel · status. */
+/** Sent at · message (subject, recipient, ref chips) · template · channel · status · delivery (what SES reported). */
 export function NotificationsTable({ rows, loading, sort, onSortChange, onOpen, onResend, names, emptyTitle, emptyDescription, emptyAction }: NotificationsTableProps) {
   const toast = useToast();
 
@@ -48,6 +49,22 @@ export function NotificationsTable({ rows, loading, sort, onSortChange, onOpen, 
     { id: 'template', header: 'Template', width: 170, sortable: true, hideBelow: 'sm', cell: (n) => <Pill dot={false}>{humanise(n.template)}</Pill> },
     { id: 'channel', header: 'Channel', width: 90, hideBelow: 'md', cell: (n) => <Tag tone="outline">{n.channel}</Tag> },
     { id: 'status', header: 'Status', width: 110, sortable: true, hideBelow: 'sm', cell: (n) => <Pill variant={statusVariant(n.status)}>{humanise(n.status)}</Pill> },
+    {
+      id: 'delivery',
+      header: 'Delivery',
+      width: 140,
+      hideBelow: 'md',
+      cell: (n) => {
+        const delivery = deliveryOf(n);
+        return delivery ? (
+          <Pill variant={deliveryVariant(delivery.status)} title={delivery.detail ?? undefined}>
+            {DELIVERY_LABELS[delivery.status]}
+          </Pill>
+        ) : (
+          <span className={styles.muted}>—</span>
+        );
+      },
+    },
   ];
 
   const rowActions = (n: Notification): MenuItem[] => [

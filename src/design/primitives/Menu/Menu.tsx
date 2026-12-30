@@ -1,4 +1,4 @@
-import { cloneElement, type KeyboardEvent, type ReactElement, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { cloneElement, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useOutsideClick } from '@/design/hooks/useOutsideClick';
@@ -21,7 +21,8 @@ export type MenuProps = {
   className?: string;
 };
 
-type Pos = { top: number; left: number; right?: number };
+/** `room`: the width there is between the anchored edge and the far side of the viewport, so the list never runs off screen. */
+type Pos = { top: number; left: number; right?: number; room?: number };
 
 /**
  * Keyboard-navigable action menu (ArrowUp/Down, Home/End, Enter/Space, Escape).
@@ -51,8 +52,13 @@ export function Menu({ trigger, items, align = 'end', label = 'Actions', header,
     const r = triggerRef.current.getBoundingClientRect();
     if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) return false;
     const top = r.bottom + 4;
-    if (align === 'end') setPos({ top, left: 0, right: Math.max(8, window.innerWidth - r.right) });
-    else setPos({ top, left: r.left });
+    if (align === 'end') {
+      const right = Math.max(8, window.innerWidth - r.right);
+      setPos({ top, left: 0, right, room: window.innerWidth - right - 8 });
+    } else {
+      const left = Math.max(8, r.left);
+      setPos({ top, left, room: window.innerWidth - left - 8 });
+    }
     return true;
   }, [align]);
 
@@ -162,7 +168,7 @@ export function Menu({ trigger, items, align = 'end', label = 'Actions', header,
               tabIndex={-1}
               aria-label={label}
               className={cn(styles.menu, className)}
-              style={{ top: pos.top, left: pos.right === undefined ? pos.left : undefined, right: pos.right }}
+              style={{ top: pos.top, left: pos.right === undefined ? pos.left : undefined, right: pos.right, ...(pos.room === undefined ? {} : ({ '--menu-room': `${pos.room}px` } as CSSProperties)) }}
               onKeyDown={onListKeyDown}
             >
               {header ? <div className={styles.header}>{header}</div> : null}

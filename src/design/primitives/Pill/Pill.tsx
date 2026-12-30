@@ -103,6 +103,7 @@ export function statusVariant(status: string | null | undefined): PillVariant {
     case 'SAMPLING_CLOSED':
     case 'ASSESSMENT_CLOSED':
     case 'NOT_STARTED':
+    case 'SUPPRESSED':
       return 'warn';
     case 'SUSPENDED':
     case 'INACTIVE':
