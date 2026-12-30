@@ -1,6 +1,13 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
+
+import { dismissRealEmailNotices } from '@/features/notifications/realEmailNoticeStore';
+
+// The one-time "real e-mails are on" popup is covered by its own test.
+beforeEach(() => {
+  dismissRealEmailNotices();
+});
 
 afterEach(() => {
   cleanup();
