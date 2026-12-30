@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 
 import { errorMessage, errorRequestId, isApiError } from '@/api/client';
 import { usePublicOnboardingLink } from '@/api/onboarding';
+import { RealEmailNotice } from '@/features/notifications/RealEmailNotice';
 
 import { RegisterForm } from './RegisterForm';
 import { RegisterFrame } from './RegisterFrame';
@@ -66,6 +67,7 @@ export default function RegisterPage() {
   return (
     <RegisterFrame status={`Step ${step + 1} of ${STEPS.length}`}>
       <RegisterForm token={token} link={link.data} onSubmitted={setDone} onLinkGone={setGone} onStepChange={setStep} />
+      <RealEmailNotice place="register" />
     </RegisterFrame>
   );
 }

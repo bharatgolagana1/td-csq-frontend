@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 
 import { Drawer } from '@/design/primitives/Drawer/Drawer';
+import { RealEmailNotice } from '@/features/notifications/RealEmailNotice';
 
 import styles from './AppShell.module.css';
 import { CycleStrip, type CycleStripProps } from './CycleStrip';
@@ -51,6 +52,7 @@ export function AppShell({ children, cycle, basePath }: AppShellProps) {
         <Drawer open={navOpen} onClose={closeNav} title="Menu" side="left" width={480} className={styles.navDrawer}>
           <Sidebar onNavigate={closeNav} inDrawer />
         </Drawer>
+        <RealEmailNotice place="app" />
       </div>
     </ShellProvider>
   );

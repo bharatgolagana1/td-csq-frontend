@@ -5,6 +5,7 @@ import { useRequestOtp, useVerifyOtp } from '@/api/publicAssess';
 import { type LinkSession, type PublicInvitation } from '@/api/publicAssess.types';
 import { Icon } from '@/design/icons';
 import { Button } from '@/design/primitives';
+import { RealEmailNotice } from '@/features/notifications/RealEmailNotice';
 import { cn } from '@/lib/cn';
 
 import styles from './assess.module.css';
@@ -145,7 +146,9 @@ export function OtpScreen({ token, invitation, devOtp: initialDevOtp, onVerified
             Fill
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <RealEmailNotice place="assess" email={invitation.customer.emailMasked} />
+      )}
 
       <OtpInput
         value={code}
